@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulso Certero</title>
+<style>
+  :root {
+    --bg: #141226;
+    --bg2: #25204a;
+    --panel: rgba(255, 255, 255, .05);
+    --line: rgba(255, 255, 255, .1);
+    --text: #fff1d6;
+    --muted: #a39dc4;
+    --accent: #8f86ff;
+    --good: #7de3c3;
+    --gold: #ffc857;
+    --bad: #ff6f7d;
+    --font: "Trebuchet MS", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    min-height: 100vh;
+    padding: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font);
+    color: var(--text);
+    background: radial-gradient(1100px 700px at 50% -10%, var(--bg2), var(--bg));
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .app {
+    width: max(260px, min(92vw, 560px, calc(100vh - 170px)));
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .hud { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 10px; }
+  .stat {
+    padding: 8px 14px 10px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--panel);
+  }
+  .label { display: block; font-size: 13px; color: var(--muted); }
+  .value {
+    display: inline-block;
+    font-size: 26px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .lives { color: var(--bad); letter-spacing: 2px; }
+  .sound {
+    width: 54px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 21px;
+    cursor: pointer;
+  }
+  .sound:hover { background: rgba(255, 255, 255, .1); }
+  .sound:focus-visible, .btn:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+  .stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 32px;
+    background: radial-gradient(circle at 50% 50%, #2a2455, #181532 72%);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+  }
+  canvas { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    text-align: center;
+    background: rgba(20, 18, 38, .66);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    transition: opacity .25s, visibility .25s;
+  }
+  .overlay.off { opacity: 0; visibility: hidden; pointer-events: none; }
+  .overlay:not(.off) > * { animation: rise .45s ease both; }
+  h1 { font-size: clamp(34px, 9vw, 54px); font-weight: 800; line-height: 1.05; }
+  h2 { font-size: clamp(30px, 8vw, 44px); font-weight: 800; color: var(--bad); }
+  .overlay p { max-width: 32ch; line-height: 1.5; color: var(--muted); font-size: 17px; }
+  .overlay p.big { font-size: 56px; font-weight: 800; color: var(--text); line-height: 1; font-variant-numeric: tabular-nums; }
+  .overlay p.record { color: var(--gold); font-weight: 700; }
+  .overlay small, .help { color: var(--muted); font-size: 13px; }
+  .help { text-align: center; }
+  .btn {
+    margin-top: 6px;
+    padding: 14px 40px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--good);
+    color: #12232a;
+    font: 700 19px var(--font);
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(125, 227, 195, .3);
+    transition: transform .12s, box-shadow .12s;
+  }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(125, 227, 195, .4); }
+  .btn:active { transform: scale(.96); }
+  .pop { animation: pop .35s ease-out; }
+  .hurt { animation: hurt .35s; }
+  @keyframes pop { 40% { transform: scale(1.3); color: var(--gold); } }
+  @keyframes hurt { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="hud">
+    <div class="stat"><span class="label">Puntos</span><span class="value" id="score">0</span></div>
+    <div class="stat"><span class="label">Mejor</span><span class="value" id="best">0</span></div>
+    <div class="stat"><span class="label">Vidas</span><span class="value lives" id="lives">♥♥♥</span></div>
+    <button class="sound" id="sound" type="button" aria-pressed="true" title="Sonido (tecla M)">🔊</button>
+  </header>
+
+  <div class="stage">
+    <canvas id="cv" aria-label="Zona de juego"></canvas>
+
+    <section class="overlay" id="menu">
+      <h1>Pulso Certero</h1>
+      <p>Pulsa justo cuando el círculo toque el anillo: cuanto más preciso, más puntos.</p>
+      <button class="btn" id="play" type="button">Jugar</button>
+      <small>Clic, toque o barra espaciadora</small>
+    </section>
+
+    <section class="overlay off" id="over">
+      <h2>Game Over</h2>
+      <p class="big" id="finalScore">0</p>
+      <p id="finalBest">Mejor: 0</p>
+      <p class="record" id="record" hidden>¡Nuevo récord!</p>
+      <button class="btn" id="retry" type="button">Reintentar</button>
+      <small>Espacio o Enter también reinician</small>
+    </section>
+  </div>
+
+  <p class="help">Clic, toque o barra espaciadora para disparar · M activa o silencia el sonido</p>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  const W = 600, CX = 300, CY = 300, TAU = Math.PI * 2;
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const $ = id => document.getElementById(id);
+  const el = {
+    score: $('score'), best: $('best'), lives: $('lives'), sound: $('sound'),
+    menu: $('menu'), over: $('over'), finalScore: $('finalScore'),
+    finalBest: $('finalBest'), record: $('record'), play: $('play'), retry: $('retry'),
+    stage: document.querySelector('.stage')
+  };
+
+  // Los colores y la fuente se leen del <style>, que es la única fuente de verdad.
+  const rs = getComputedStyle(document.documentElement);
+  const css = n => rs.getPropertyValue(n).trim();
+  const C = {
+    text: css('--text'), muted: css('--muted'), accent: css('--accent'),
+    good: css('--good'), gold: css('--gold'), bad: css('--bad')
+  };
+  const FONT = css('--font');
+
+  // ---------- Almacenamiento (con protección por si localStorage no está disponible) ----------
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* sin persistencia */ } }
+  };
+  let best = parseInt(store.get('pulsoCerteroMejor', '0'), 10) || 0;
+  let soundOn = store.get('pulsoCerteroSonido', '1') !== '0';
+
+  // ---------- Estado ----------
+  let state = 'menu';          // menu | play | over
+  let phase = 'wait';          // wait | pulse | dying
+  let cd = 0, waitTotal = 1;
+  let score = 0, lives = 3, streak = 0, hits = 0, startBest = 0, overAt = 0;
+  let R = 140, ringR = 140, tol = 26, speed = 150, r = 14;
+  let lastR = 0, lastCol = C.text;
+  let shake = 0, flash = 0, scale = 1;
+  const parts = [], floats = [], waves = [];
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const level = () => 1 + Math.floor(hits / 5);
+
+  // ---------- Sonido sintético (Web Audio) ----------
+  let actx = null;
+  function audio() {
+    if (!soundOn) return null;
+    if (!actx) {
+      try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = null; }
+    }
+    if (actx && actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+  function tone(f, d, type, vol, delay, slide) {
+    const a = audio();
+    if (!a) return;
+    const t = a.currentTime + (delay || 0);
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol || 0.15, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g);
+    g.connect(a.destination);
+    o.start(t);
+    o.stop(t + d + 0.03);
+  }
+  function sfxHit(p, perfect) {
+    const f = 440 + p * 300 + Math.min(streak, 12) * 18;
+    tone(f, 0.14, 'sine', 0.16);
+    if (perfect) { tone(f * 1.5, 0.2, 'triangle', 0.12, 0.07); tone(f * 2, 0.25, 'sine', 0.08, 0.14); }
+  }
+  const sfxMiss = () => tone(210, 0.35, 'sawtooth', 0.1, 0, -120);
+  const sfxOver = () => [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'triangle', 0.14, i * 0.18));
+
+  function renderSound() {
+    el.sound.textContent = soundOn ? '🔊' : '🔇';
+    el.sound.setAttribute('aria-pressed', String(soundOn));
+    el.sound.title = (soundOn ? 'Silenciar' : 'Activar sonido') + ' (tecla M)';
+  }
+  function toggleSound() {
+    soundOn = !soundOn;
+    store.set('pulsoCerteroSonido', soundOn ? '1' : '0');
+    renderSound();
+    if (soundOn) tone(660, 0.08, 'sine', 0.1);
+  }
+
+  // ---------- Marcador ----------
+  function bump(node, cls) { node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); }
+  function hud() {
+    const l = Math.max(0, lives);
+    el.score.textContent = score;
+    el.best.textContent = best;
+    el.lives.textContent = '♥'.repeat(l) + '♡'.repeat(3 - l);
+  }
+
+  // ---------- Reglas ----------
+  function setDifficulty() {
+    speed = Math.min(340, 150 * Math.pow(1.035, hits));
+    tol = Math.max(10, 26 - hits * 0.4);
+  }
+  function nextRound(delay) {
+    setDifficulty();
+    let n;
+    do { n = rand(95, 205); } while (Math.abs(n - R) < 35);
+    R = n;
+    phase = 'wait';
+    cd = waitTotal = delay;
+  }
+  function burst(color, n) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, TAU), s = rand(60, 230);
+      parts.push({
+        x: CX + Math.cos(a) * R, y: CY + Math.sin(a) * R,
+        vx: Math.cos(a) * s + rand(-30, 30), vy: Math.sin(a) * s + rand(-30, 30),
+        life: 0, max: rand(0.5, 0.9), size: rand(2, 4.5), color
+      });
+    }
+  }
+
+  function hit(ad) {
+    const p = 1 - ad / tol;
+    const perfect = p >= 0.85;
+    const mult = 1 + Math.min(4, Math.floor(streak / 3));
+    const pts = (perfect ? 100 : 20 + Math.round(80 * p)) * mult;
+    streak++; hits++; score += pts;
+    if (score > best) { best = score; store.set('pulsoCerteroMejor', String(best)); }
+    const label = perfect ? '¡Perfecto!' : p >= 0.5 ? '¡Bien!' : '¡Justo!';
+    const color = perfect ? C.gold : p >= 0.5 ? C.good : C.accent;
+    lastR = r; lastCol = color;
+    floats.push({ text: '+' + pts, sub: label + (mult > 1 ? '  x' + mult : ''), color, t: 0 });
+    burst(color, 14 + Math.round(p * 22));
+    waves.push({ t: 0, color });
+    if (perfect) waves.push({ t: -0.1, color: C.text });
+    sfxHit(p, perfect);
+    hud(); bump(el.score, 'pop');
+    nextRound(0.45);
+  }
+
+  function miss(label) {
+    lastR = r; lastCol = C.bad;
+    lives--; streak = 0; shake = 14; flash = 1;
+    floats.push({ text: label, sub: lives > 0 ? '−1 vida' : 'Sin vidas', color: C.bad, t: 0 });
+    burst(C.bad, 18);
+    sfxMiss();
+    hud(); bump(el.lives, 'hurt');
+    if (lives <= 0) { phase = 'dying'; cd = waitTotal = 0.9; }
+    else nextRound(0.6);
+  }
+
+  function act() {
+    if (state !== 'play' || phase !== 'pulse') return;
+    const d = r - R, ad = Math.abs(d);
+    if (ad <= tol) hit(ad);
+    else miss(d < 0 ? '¡Pronto!' : '¡Tarde!');
+  }
+
+  function startGame() {
+    audio();
+    score = 0; lives = 3; streak = 0; hits = 0; startBest = best;
+    parts.length = floats.length = waves.length = 0;
+    shake = flash = 0; lastR = 0;
+    state = 'play';
+    nextRound(0.7);
+    el.menu.classList.add('off');
+    el.over.classList.add('off');
+    hud();
+  }
+
+  function gameOver() {
+    state = 'over';
+    overAt = performance.now();
+    r = 14;
+    sfxOver();
+    el.finalScore.textContent = score;
+    el.finalBest.textContent = 'Mejor: ' + best;
+    el.record.hidden = !(score > 0 && score > startBest);
+    el.over.classList.remove('off');
+  }
+
+  function retry() {
+    // Pequeña guarda para que el último disparo no reinicie sin querer.
+    if (performance.now() - overAt < 350) return;
+    startGame();
+  }
+
+  // ---------- Actualización ----------
+  function update(dt) {
+    ringR += (R - ringR) * Math.min(1, dt * 10);
+    if (state === 'play') {
+      if (phase === 'pulse') {
+        r += speed * dt;
+        if (r > R + tol) miss('¡Tarde!');
+      } else {
+        cd -= dt;
+        if (cd <= 0) {
+          if (phase === 'dying') gameOver();
+          else { phase = 'pulse'; r = 14; }
+        }
+      }
+    } else {
+      r += 170 * dt;               // animación de fondo en menú y Game Over
+      if (r > R + tol + 40) r = 14;
+    }
+    shake = Math.max(0, shake - 45 * dt);
+    flash = Math.max(0, flash - 2.5 * dt);
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i];
+      p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      p.vx *= 0.97; p.vy *= 0.97;
+      if (p.life >= p.max) parts.splice(i, 1);
+    }
+    for (let i = floats.length - 1; i >= 0; i--) { floats[i].t += dt; if (floats[i].t > 1.1) floats.splice(i, 1); }
+    for (let i = waves.length - 1; i >= 0; i--) { waves[i].t += dt; if (waves[i].t > 0.55) waves.splice(i, 1); }
+  }
+
+  // ---------- Dibujo ----------
+  function circle(rad) { ctx.beginPath(); ctx.arc(CX, CY, Math.max(0.5, rad), 0, TAU); }
+
+  function drawPulse(rad, color, alpha) {
+    if (rad <= 0 || alpha <= 0) return;
+    ctx.save();
+    ctx.shadowColor = color; ctx.shadowBlur = 22;
+    circle(rad);
+    ctx.fillStyle = color; ctx.globalAlpha = alpha * 0.1; ctx.fill();
+    ctx.globalAlpha = alpha; ctx.lineWidth = 5; ctx.strokeStyle = color; ctx.stroke();
+    ctx.globalAlpha = alpha * 0.25; ctx.lineWidth = 2; circle(rad - 14); ctx.stroke();
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, W, W);
+    ctx.save();
+    if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake));
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+    // Anillos de fondo
+    ctx.lineWidth = 1; ctx.strokeStyle = C.muted; ctx.globalAlpha = 0.12;
+    for (let i = 1; i <= 5; i++) { circle(i * 55); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+
+    // Racha y nivel
+    if (state === 'play') {
+      if (streak > 0) {
+        ctx.fillStyle = C.text; ctx.globalAlpha = 0.1;
+        ctx.font = '800 150px ' + FONT; ctx.fillText(streak, CX, CY);
+        const mult = 1 + Math.min(4, Math.floor(streak / 3));
+        if (mult > 1) {
+          ctx.fillStyle = C.gold; ctx.globalAlpha = 0.45;
+          ctx.font = '700 28px ' + FONT; ctx.fillText('x' + mult, CX, CY + 82);
+        }
+      }
+      ctx.fillStyle = C.muted; ctx.globalAlpha = 0.6;
+      ctx.font = '600 16px ' + FONT; ctx.fillText('Nivel ' + level(), CX, 574);
+      ctx.globalAlpha = 1;
+    }
+
+    // Zona válida
+    const live = state === 'play' && phase === 'pulse';
+    const inZone = live && Math.abs(r - R) <= tol;
+    const zone = inZone ? C.good : C.accent;
+    ctx.save();
+    circle(ringR); ctx.lineWidth = tol * 2; ctx.strokeStyle = zone; ctx.globalAlpha = inZone ? 0.32 : 0.2; ctx.stroke();
+    ctx.shadowColor = zone; ctx.shadowBlur = inZone ? 18 : 8;
+    circle(ringR); ctx.lineWidth = 2; ctx.globalAlpha = 0.95; ctx.stroke();
+    ctx.restore();
+
+    // Ondas de impacto
+    waves.forEach(w => {
+      if (w.t < 0) return;
+      const a = 1 - w.t / 0.55;
+      ctx.save();
+      ctx.globalAlpha = a * 0.8; ctx.strokeStyle = w.color; ctx.lineWidth = 1 + 6 * a;
+      circle(ringR + w.t * 320); ctx.stroke();
+      ctx.restore();
+    });
+
+    // Pulso
+    if (live) drawPulse(r, inZone ? C.good : C.text, 1);
+    else if (state !== 'play') drawPulse(r, C.text, 0.8);
+    else if (lastR > 0) drawPulse(lastR, lastCol, Math.max(0, cd / waitTotal));
+
+    // Partículas
+    parts.forEach(p => {
+      ctx.globalAlpha = 1 - p.life / p.max; ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, TAU); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    // Mensajes flotantes
+    floats.forEach(f => {
+      const k = f.t / 1.0;
+      const alpha = k < 0.7 ? 1 : Math.max(0, 1 - (k - 0.7) / 0.3);
+      const y = CY - 20 - (1 - Math.pow(1 - Math.min(k, 1), 3)) * 0 - Math.min(k, 1) * 70;
+      const s = 1 + 0.35 * Math.max(0, 1 - k * 6);
+      ctx.save();
+      ctx.translate(CX, y); ctx.scale(s, s);
+      ctx.globalAlpha = alpha; ctx.fillStyle = f.color;
+      ctx.shadowColor = f.color; ctx.shadowBlur = 14;
+      ctx.font = '800 46px ' + FONT; ctx.fillText(f.text, 0, 0);
+      ctx.shadowBlur = 0;
+      ctx.font = '700 22px ' + FONT; ctx.fillText(f.sub, 0, 36);
+      ctx.restore();
+    });
+    ctx.restore();
+
+    // Destello rojo al fallar
+    if (flash > 0) {
+      ctx.globalAlpha = flash * 0.18; ctx.fillStyle = C.bad; ctx.fillRect(0, 0, W, W);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // ---------- Tamaño y bucle ----------
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const size = Math.round(el.stage.clientWidth * dpr);
+    cv.width = cv.height = size;
+    scale = size / W;
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    last = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- Eventos ----------
+  cv.addEventListener('pointerdown', e => { e.preventDefault(); act(); });
+  el.play.addEventListener('click', () => { startGame(); el.play.blur(); });
+  el.retry.addEventListener('click', () => { retry(); el.retry.blur(); });
+  el.sound.addEventListener('click', () => { toggleSound(); el.sound.blur(); });
+  window.addEventListener('resize', resize);
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'm' || e.key === 'M') { toggleSound(); return; }
+    if (e.key === ' ' || e.key === 'Spacebar' || e.key === 'Enter') {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (state === 'play') act();
+      else if (state === 'menu') startGame();
+      else retry();
+    }
+  });
+  window.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Spacebar') e.preventDefault(); });
+
+  resize();
+  hud();
+  renderSound();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
